@@ -1,0 +1,377 @@
+<script>
+  let globalData = { categories: [], accounts: [] };
+  let chartInstance = null;
+
+  // Formatter
+  const formatRp = (num) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(num);
+
+  // Toast UI
+  const showToast = (msg, type = 'success') => {
+    const container = document.getElementById('toast-container');
+    const toast = document.createElement('div');
+    toast.className = `toast ${type}`;
+    let icon = type === 'success' ? 'ti-check text-green-500' : 'ti-alert-triangle text-red-500';
+    toast.innerHTML = `<i class="ti ${icon} text-xl mr-3"></i><div class="text-sm font-medium text-gray-800">${msg}</div>`;
+    container.appendChild(toast);
+    setTimeout(() => { toast.style.opacity = '0'; setTimeout(() => toast.remove(), 300); }, 3000);
+  };
+
+  // Google Apps Script Promise Wrapper
+  const runGas = (funcName, ...args) => {
+    return new Promise((resolve, reject) => {
+      if (typeof google === "undefined") return reject(new Error("Environment Apps Script tidak terdeteksi."));
+      google.script.run
+        .withSuccessHandler(res => resolve(res))
+        .withFailureHandler(err => reject(err))
+        [funcName](...args);
+    });
+  };
+
+  window.onload = () => {
+    const isLoggedIn = sessionStorage.getItem('finance_logged_in');
+    if (isLoggedIn) initApp();
+    document.getElementById('trans-date').valueAsDate = new Date();
+    document.getElementById('budget-month').value = new Date().toISOString().slice(0, 7);
+  };
+
+  const toggleSidebar = () => document.getElementById('sidebar').classList.toggle('open');
+
+  // SPA Router
+  const switchView = (viewId) => {
+    document.querySelectorAll('section[id^="view-"]').forEach(el => el.classList.add('hidden-view'));
+    document.getElementById(`view-${viewId}`).classList.remove('hidden-view');
+    
+    document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+    const activeNav = Array.from(document.querySelectorAll('.nav-item')).find(el => el.getAttribute('onclick') === `switchView('${viewId}')`);
+    if(activeNav) activeNav.classList.add('active');
+    
+    const titles = { 
+      'dashboard': 'Dashboard', 'transactions': 'Buku Transaksi', 
+      'budgets': 'Budgeting', 'accounts': 'Rekening Bank', 
+      'categories': 'Master Kategori', 'investments': 'Investasi', 'reports': 'Laporan Keuangan' 
+    };
+    document.getElementById('page-title').textContent = titles[viewId];
+    if(window.innerWidth < 768) document.getElementById('sidebar').classList.remove('open');
+
+    if (viewId === 'dashboard') loadDashboard();
+    if (viewId === 'transactions') loadTransactions();
+    if (viewId === 'categories') loadCategories();
+    if (viewId === 'accounts') loadAccounts();
+    if (viewId === 'budgets') loadBudgets();
+    if (viewId === 'investments') loadInvestments();
+    if (viewId === 'reports') loadReports();
+  };
+
+  // Auth & Setup
+  const runSetup = async () => {
+    try {
+      showToast("Membuat tabel di Spreadsheet...", "success");
+      const res = await runGas('setupDatabase');
+      if(res.success) showToast(res.message, "success");
+    } catch (err) { showToast(err.message, "error"); }
+  };
+
+  const handleLogin = async () => {
+    const u = document.getElementById('username').value;
+    const p = document.getElementById('password').value;
+    const btnText = document.getElementById('login-text');
+    const loader = document.getElementById('login-loader');
+    
+    btnText.textContent = 'Memverifikasi...'; loader.classList.remove('hidden');
+    try {
+      const res = await runGas('login', u, p);
+      if (res.success) {
+        sessionStorage.setItem('finance_logged_in', 'true');
+        showToast(res.message);
+        initApp();
+      } else { showToast(res.message, "error"); }
+    } catch (err) { showToast(err.message, "error"); } 
+    finally { btnText.textContent = 'Masuk'; loader.classList.add('hidden'); }
+  };
+
+  const handleLogout = () => {
+    sessionStorage.removeItem('finance_logged_in');
+    document.getElementById('app-view').classList.add('hidden-view');
+    document.getElementById('login-view').classList.remove('hidden-view');
+  };
+
+  const initApp = async () => {
+    document.getElementById('login-view').classList.add('hidden-view');
+    document.getElementById('app-view').classList.remove('hidden-view');
+    await refreshGlobalData();
+    switchView('dashboard');
+  };
+
+  const refreshGlobalData = async () => {
+    globalData.categories = await runGas('getCategories');
+    globalData.accounts = await runGas('getBankAccounts');
+    populateSelects();
+  };
+
+  const populateSelects = () => {
+    const accSelect = document.getElementById('trans-account');
+    accSelect.innerHTML = globalData.accounts.map(a => `<option value="${a.id}">${a.bank_name} - ${a.account_name}</option>`).join('');
+    filterCategoriesByType();
+    const expCats = globalData.categories.filter(c => c.type === 'expense');
+    document.getElementById('budget-category').innerHTML = expCats.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+  };
+
+  const filterCategoriesByType = () => {
+    const type = document.getElementById('trans-type').value;
+    const filtered = globalData.categories.filter(c => c.type === type);
+    document.getElementById('trans-category').innerHTML = filtered.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+  };
+
+  // Modals
+  const openModal = (id) => {
+    document.getElementById('modal-overlay').classList.remove('hidden-view');
+    document.getElementById(id).classList.remove('hidden-view');
+  };
+  const closeModal = () => {
+    document.getElementById('modal-overlay').classList.add('hidden-view');
+    document.querySelectorAll('#modal-overlay > div').forEach(el => el.classList.add('hidden-view'));
+  };
+
+  // Dashboard
+  const loadDashboard = async () => {
+    try {
+      const res = await runGas('getDashboardData');
+      if(res.success) {
+        const d = res.data;
+        document.getElementById('dash-balance').textContent = formatRp(d.totalBalance);
+        document.getElementById('dash-income').textContent = formatRp(d.totalIncome);
+        document.getElementById('dash-expense').textContent = formatRp(d.totalExpense);
+        document.getElementById('dash-invest').textContent = formatRp(d.totalInvestments);
+        renderChart(d.chartData);
+        loadDashboardBudgets();
+      }
+    } catch (e) { showToast(e.message, 'error'); }
+  };
+
+  const renderChart = (data) => {
+    const ctx = document.getElementById('expenseChart').getContext('2d');
+    if (chartInstance) chartInstance.destroy();
+    chartInstance = new Chart(ctx, {
+      type: 'doughnut',
+      data: {
+        labels: data.labels.length ? data.labels : ['Belum ada'],
+        datasets: [{
+          data: data.values.length ? data.values : [1],
+          backgroundColor: ['#206bc4', '#4299e1', '#66b3ff', '#f59f00', '#f76707', '#d63939', '#2fb344', '#74b816'],
+          borderWidth: 0
+        }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, cutout: '75%', plugins: { legend: { position: 'right' } } }
+    });
+  };
+
+  const loadDashboardBudgets = async () => {
+    const container = document.getElementById('dashboard-budget-alerts');
+    container.innerHTML = '<div class="text-sm text-gray-400">Memuat...</div>';
+    try {
+      const budgets = await runGas('getBudgets');
+      if(!budgets.length) { container.innerHTML = '<div class="text-sm text-gray-400">Belum ada target budget.</div>'; return; }
+      
+      container.innerHTML = budgets.map(b => {
+        const isDanger = b.percentage >= 100;
+        const isWarn = b.percentage >= 80;
+        const colorClass = isDanger ? 'bg-red-500' : (isWarn ? 'bg-yellow-500' : 'bg-blue-500');
+        return `
+          <div class="mb-3">
+            <div class="flex justify-between text-xs mb-1">
+              <span class="font-medium ${isWarn?'text-red-600':''}">${b.category_name}</span>
+              <span class="text-gray-500">${b.percentage}%</span>
+            </div>
+            <div class="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
+              <div class="${colorClass} h-1.5 rounded-full" style="width: ${Math.min(b.percentage, 100)}%"></div>
+            </div>
+          </div>`;
+      }).join('');
+    } catch(e) {}
+  };
+
+  // Transactions
+  const loadTransactions = async () => {
+    const tbody = document.getElementById('transactions-tbody');
+    tbody.innerHTML = '<tr><td colspan="6" class="py-4 text-center">Memuat...</td></tr>';
+    try {
+      const data = await runGas('getTransactions');
+      if(!data.length) return tbody.innerHTML = '<tr><td colspan="6" class="py-4 text-center text-gray-400">Kosong</td></tr>';
+      
+      tbody.innerHTML = data.map(t => `
+        <tr>
+          <td>${new Date(t.date).toLocaleDateString('id-ID')}</td>
+          <td><span class="px-2 py-0.5 bg-gray-100 text-xs rounded border border-gray-200">${t.category_name}</span></td>
+          <td>${t.account_name}</td>
+          <td>${t.description}</td>
+          <td class="text-right font-medium ${t.type === 'income' ? 'text-green-600' : 'text-gray-800'}">
+            ${t.type === 'income' ? '+' : '-'}${formatRp(t.amount)}
+          </td>
+          <td><button onclick="delTrans('${t.id}')" class="text-red-500 hover:bg-red-50 p-1 rounded"><i class="ti ti-trash"></i></button></td>
+        </tr>
+      `).join('');
+    } catch(e) {}
+  };
+
+  const submitTransaction = async () => {
+    const btn = document.getElementById('btn-save-trans'); btn.disabled = true; btn.textContent = 'Proses...';
+    try {
+      const res = await runGas('addTransaction', 
+        document.getElementById('trans-date').value, document.getElementById('trans-category').value, 
+        document.getElementById('trans-type').value, document.getElementById('trans-amount').value, 
+        document.getElementById('trans-desc').value, document.getElementById('trans-account').value
+      );
+      if(res.success){
+        showToast("Transaksi disimpan & saldo diupdate!"); closeModal(); loadTransactions(); refreshGlobalData();
+      } else { showToast(res.message, "error"); }
+    } catch (e) { showToast(e.message, "error"); } finally { btn.disabled = false; btn.textContent = 'Simpan'; }
+  };
+
+  const delTrans = async (id) => {
+    if(confirm("Hapus transaksi ini? (Saldo tidak otomatis kembali)")) {
+      await runGas('deleteTransaction', id); loadTransactions(); showToast("Dihapus");
+    }
+  }
+
+  // Accounts
+  const loadAccounts = async () => {
+    const container = document.getElementById('accounts-container');
+    try {
+      const data = await runGas('getBankAccounts');
+      if(!data.length) return container.innerHTML = '<p class="text-gray-500 text-sm">Belum ada rekening.</p>';
+      container.innerHTML = data.map(a => `
+        <div class="card !mb-0 border-t-4 border-t-blue-500 relative">
+          <button onclick="delAcc('${a.id}')" class="absolute top-3 right-3 text-gray-400 hover:text-red-500"><i class="ti ti-trash"></i></button>
+          <div class="card-body">
+            <div class="text-xs font-bold text-gray-400 uppercase mb-1">${a.bank_name}</div>
+            <div class="text-lg font-semibold text-gray-800 mb-4">${a.account_name}</div>
+            <div class="text-sm text-gray-500">Saldo Saat Ini</div>
+            <div class="text-2xl font-bold text-gray-800">${formatRp(a.balance)}</div>
+          </div>
+        </div>
+      `).join('');
+    } catch(e) {}
+  };
+  const submitAccount = async () => {
+    try {
+      await runGas('addBankAccount', document.getElementById('acc-bank').value, document.getElementById('acc-name').value, document.getElementById('acc-num').value, document.getElementById('acc-balance').value);
+      showToast("Rekening ditambah"); closeModal(); refreshGlobalData(); loadAccounts();
+    } catch (e) { showToast(e.message, "error"); }
+  };
+  const delAcc = async (id) => { if(confirm("Hapus rekening?")) { await runGas('deleteBankAccount', id); loadAccounts(); refreshGlobalData(); } }
+
+  // Categories
+  const loadCategories = async () => {
+    const tbody = document.getElementById('categories-tbody');
+    try {
+      await refreshGlobalData();
+      if(!globalData.categories.length) return tbody.innerHTML = '<tr><td colspan="3" class="py-4 text-center">Kosong</td></tr>';
+      tbody.innerHTML = globalData.categories.map(c => `
+        <tr>
+          <td class="font-medium">${c.name}</td>
+          <td><span class="px-2 py-0.5 text-xs rounded border ${c.type==='income'?'bg-green-50 text-green-700 border-green-200':(c.type==='expense'?'bg-red-50 text-red-700 border-red-200':'bg-blue-50 text-blue-700 border-blue-200')} capitalize">${c.type}</span></td>
+          <td><button onclick="delCat('${c.id}')" class="text-red-500 hover:bg-red-50 p-1 rounded"><i class="ti ti-trash"></i></button></td>
+        </tr>
+      `).join('');
+    } catch(e) {}
+  };
+  const submitCategory = async () => {
+    try {
+      await runGas('addCategory', document.getElementById('cat-name').value, document.getElementById('cat-type').value);
+      showToast("Kategori ditambah"); closeModal(); loadCategories();
+    } catch (e) { showToast(e.message, "error"); }
+  };
+  const delCat = async (id) => { if(confirm("Hapus kategori?")) { await runGas('deleteCategory', id); loadCategories(); } }
+
+  // Budgets
+  const loadBudgets = async () => {
+    const container = document.getElementById('budgets-container');
+    try {
+      const data = await runGas('getBudgets');
+      if(!data.length) return container.innerHTML = '<p class="text-gray-500">Belum ada budget.</p>';
+      container.innerHTML = data.map(b => {
+        const isDanger = b.percentage >= 100;
+        const barColor = isDanger ? 'bg-red-500' : (b.percentage >= 80 ? 'bg-yellow-500' : 'bg-blue-500');
+        return `
+          <div class="card !mb-0">
+            <div class="card-body">
+              <div class="flex justify-between items-center mb-2">
+                <h3 class="font-semibold text-gray-800 m-0">${b.category_name} <span class="text-xs text-gray-400 font-normal ml-1">(${b.month})</span></h3>
+                <button onclick="delBudget('${b.id}')" class="text-gray-400 hover:text-red-500"><i class="ti ti-x"></i></button>
+              </div>
+              <div class="flex justify-between text-sm text-gray-500 mb-2">
+                <span>Terpakai: ${formatRp(b.spent)}</span>
+                <span>Batas: ${formatRp(b.limit_amount)}</span>
+              </div>
+              <div class="w-full bg-gray-100 rounded-full h-2 mb-2">
+                <div class="${barColor} h-2 rounded-full" style="width: ${Math.min(b.percentage, 100)}%"></div>
+              </div>
+              <div class="text-right text-xs font-semibold ${isDanger ? 'text-red-500' : 'text-green-600'}">Sisa: ${formatRp(b.remaining)}</div>
+            </div>
+          </div>`;
+      }).join('');
+    } catch(e) {}
+  };
+  const submitBudget = async () => {
+    try {
+      await runGas('setBudget', document.getElementById('budget-category').value, document.getElementById('budget-month').value, document.getElementById('budget-limit').value);
+      showToast("Budget diset"); closeModal(); loadBudgets();
+    } catch (e) { showToast(e.message, "error"); }
+  };
+  const delBudget = async (id) => { if(confirm("Hapus budget?")) { await runGas('deleteBudget', id); loadBudgets(); } }
+
+  // Investments & Finnhub Integration
+  const loadInvestments = async () => {
+    const tbody = document.getElementById('investments-tbody');
+    try {
+      const data = await runGas('getInvestments');
+      if(!data.length) return tbody.innerHTML = '<tr><td colspan="7" class="py-4 text-center text-gray-400">Belum ada portofolio investasi</td></tr>';
+      
+      tbody.innerHTML = data.map(i => {
+        let pl = i.total_value - (i.quantity * i.buy_price);
+        let plClass = pl >= 0 ? 'text-green-600' : 'text-red-600';
+        let plIcon = pl >= 0 ? '+' : '';
+        return `
+        <tr>
+          <td><div class="font-semibold text-gray-800">${i.symbol}</div><div class="text-xs text-gray-500">${i.asset_name}</div></td>
+          <td class="capitalize">${i.type}</td>
+          <td>${i.quantity}</td>
+          <td>${formatRp(i.buy_price)}</td>
+          <td>${formatRp(i.current_price)}</td>
+          <td class="text-right font-medium text-gray-800">${formatRp(i.total_value)}</td>
+          <td class="font-medium ${plClass}">${plIcon}${formatRp(pl)}</td>
+        </tr>`;
+      }).join('');
+    } catch(e) {}
+  };
+  const submitInvestment = async () => {
+    try {
+      await runGas('addInvestment', document.getElementById('inv-type').value, document.getElementById('inv-symbol').value, document.getElementById('inv-name').value, document.getElementById('inv-qty').value, document.getElementById('inv-price').value);
+      showToast("Aset ditambahkan"); closeModal(); loadInvestments();
+    } catch (e) { showToast(e.message, "error"); }
+  };
+
+  const syncInvestmentPrices = async () => {
+    const btn = document.getElementById('btn-sync-price');
+    btn.innerHTML = '<i class="ti ti-loader animate-spin mr-1"></i> Syncing...';
+    try {
+      showToast("Memanggil Finnhub API...", "success");
+      const res = await runGas('updateAllInvestmentPrices');
+      if(res.success) showToast(res.message, "success");
+      else showToast(res.message, "error");
+      loadInvestments();
+    } catch (e) { showToast("Gagal update harga. Cek API Key atau Limit.", "error"); }
+    finally { btn.innerHTML = '<i class="ti ti-api-app mr-1"></i> Sync Harga (Finnhub API)'; }
+  };
+
+  // Reports
+  const loadReports = async () => {
+    try {
+      const data = await runGas('getDashboardData');
+      const d = data.data;
+      document.getElementById('rep-income').textContent = formatRp(d.totalIncome);
+      document.getElementById('rep-expense').textContent = formatRp(d.totalExpense);
+      document.getElementById('rep-net').textContent = formatRp(d.net);
+    } catch (e) {}
+  }
+</script>

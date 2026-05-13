@@ -1,0 +1,99 @@
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+  
+  :root {
+    --tblr-primary: #206bc4;
+    --tblr-primary-hover: #1a569d;
+    --tblr-bg: #f4f6f8;
+    --tblr-border: #e6e8e9;
+    --tblr-text: #1d273b;
+    --tblr-text-muted: #6b7280;
+  }
+
+  body { 
+    font-family: 'Inter', sans-serif; 
+    background-color: var(--tblr-bg); 
+    color: var(--tblr-text); 
+    margin: 0; padding: 0; 
+    overflow-x: hidden; 
+  }
+  
+  /* Layout */
+  .sidebar { 
+    width: 260px; height: 100vh; background: #ffffff; 
+    border-right: 1px solid var(--tblr-border); 
+    position: fixed; top: 0; left: 0; z-index: 50; 
+    transition: transform 0.3s ease; 
+    display: flex; flex-direction: column;
+  }
+  .main-content { 
+    margin-left: 260px; min-height: 100vh; 
+    transition: margin-left 0.3s ease; 
+    display: flex; flex-direction: column;
+  }
+  .header {
+    height: 4.5rem; background: #ffffff; border-bottom: 1px solid var(--tblr-border);
+    display: flex; align-items: center; justify-content: space-between; padding: 0 1.5rem;
+    position: sticky; top: 0; z-index: 40;
+  }
+  .page-body { padding: 1.5rem; flex-grow: 1; }
+
+  @media (max-width: 768px) {
+    .sidebar { transform: translateX(-100%); }
+    .sidebar.open { transform: translateX(0); box-shadow: 0 0 15px rgba(0,0,0,0.1); }
+    .main-content { margin-left: 0; }
+  }
+  
+  /* Navigation */
+  .nav-item { 
+    display: flex; align-items: center; padding: 0.6rem 1rem; 
+    color: var(--tblr-text-muted); font-weight: 500; font-size: 0.875rem;
+    border-radius: 4px; margin: 0.15rem 1rem; transition: all 0.2s; cursor: pointer; 
+  }
+  .nav-item:hover { background-color: rgba(32, 107, 196, 0.05); color: var(--tblr-primary); }
+  .nav-item.active { background-color: rgba(32, 107, 196, 0.1); color: var(--tblr-primary); font-weight: 600; }
+  .nav-item i { font-size: 1.25rem; margin-right: 0.75rem; }
+  
+  /* Components */
+  .card { 
+    background: white; border-radius: 6px; 
+    box-shadow: 0 1px 2px rgba(0,0,0,0.04); 
+    border: 1px solid var(--tblr-border); 
+    margin-bottom: 1.5rem; 
+  }
+  .card-header { padding: 1rem 1.5rem; border-bottom: 1px solid var(--tblr-border); display: flex; justify-content: space-between; align-items: center;}
+  .card-body { padding: 1.5rem; }
+  
+  .form-input { 
+    width: 100%; padding: 0.5rem 0.75rem; border: 1px solid #d1d5db; 
+    border-radius: 4px; font-size: 0.875rem; outline: none; transition: border 0.2s; 
+  }
+  .form-input:focus { border-color: var(--tblr-primary); box-shadow: 0 0 0 3px rgba(32, 107, 196, 0.1); }
+  
+  .btn-primary { 
+    background: var(--tblr-primary); color: white; padding: 0.5rem 1rem; 
+    border-radius: 4px; font-weight: 500; font-size: 0.875rem; cursor: pointer; 
+    transition: background 0.2s; border: none; display: inline-flex; align-items: center;
+  }
+  .btn-primary:hover { background: var(--tblr-primary-hover); }
+  .btn-danger { background: #d63939; color: white; padding: 0.4rem 0.8rem; border-radius: 4px; font-size: 0.875rem;}
+  
+  /* Table */
+  .table-container { overflow-x: auto; }
+  table { width: 100%; text-align: left; border-collapse: collapse; }
+  th { padding: 0.75rem 1rem; font-size: 0.75rem; text-transform: uppercase; color: var(--tblr-text-muted); border-bottom: 1px solid var(--tblr-border); background: #fcfcfd;}
+  td { padding: 0.75rem 1rem; font-size: 0.875rem; border-bottom: 1px solid var(--tblr-border); color: var(--tblr-text); }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background-color: #f9fafb; }
+  
+  /* Utilities */
+  .hidden-view { display: none !important; }
+  .loader { border: 2px solid #f3f3f3; border-top: 2px solid var(--tblr-primary); border-radius: 50%; width: 16px; height: 16px; animation: spin 1s linear infinite; display: inline-block; }
+  @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+  
+  #toast-container { position: fixed; top: 1.5rem; right: 1.5rem; z-index: 9999; }
+  .toast { background: white; border-left: 4px solid var(--tblr-primary); box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1); padding: 1rem 1.5rem; border-radius: 4px; margin-bottom: 0.75rem; display: flex; align-items: center; animation: slideIn 0.3s forwards; transition: opacity 0.3s; }
+  .toast.error { border-left-color: #d63939; }
+  .toast.success { border-left-color: #2fb344; }
+  @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+</style>
